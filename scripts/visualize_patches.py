@@ -21,16 +21,18 @@ import numpy as np
 # Add src to path for development
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from marine_cnn.preprocessing.patcher import load_patch as _load_patch
+
 
 def load_patch(patch_path: Path) -> dict:
-    """Load a patch from .npz file."""
-    data = np.load(patch_path)
+    """Load a patch from .npz file and return as dict for visualization."""
+    patch = _load_patch(patch_path)
     return {
-        "image": data["image"],
-        "mask": data["mask"],
-        "source_image": str(data["source_image"]),
-        "row": int(data["row"]),
-        "col": int(data["col"]),
+        "image": patch.image,
+        "mask": patch.mask,
+        "source_image": patch.source_image,
+        "row": patch.row,
+        "col": patch.col,
         "path": patch_path,
     }
 

@@ -30,6 +30,7 @@ class MarineDataGenerator(Sequence):
         augment: bool = False,
         normalize: bool = True,
         scale_factor: float = 10000.0,
+        augmentation_config: Optional[dict] = None,
     ):
         """Initialize the data generator.
 
@@ -43,6 +44,14 @@ class MarineDataGenerator(Sequence):
             augment: Whether to apply data augmentation.
             normalize: Whether to normalize input data.
             scale_factor: Division factor for normalization (default 10000 for Sentinel-2).
+            augmentation_config: Optional dict with augmentation parameters:
+                - horizontal_flip (bool): Enable horizontal flip (default: True)
+                - vertical_flip (bool): Enable vertical flip (default: True)
+                - rotation_limit (int): Max rotation degrees (default: 360)
+                - rotation_prob (float): Rotation probability (default: 0.7)
+                - brightness_limit (float): Brightness adjustment limit (default: 0.2)
+                - contrast_limit (float): Contrast adjustment limit (default: 0.2)
+                - brightness_contrast_prob (float): Brightness/contrast probability (default: 0.5)
         """
         self.file_paths = [str(p) for p in file_paths]
         self.batch_size = batch_size
@@ -56,22 +65,56 @@ class MarineDataGenerator(Sequence):
 
         # Setup augmentation pipeline
         if self.augment:
-            self.augmentations = A.Compose(
-                [
-                    A.HorizontalFlip(p=0.5),
-                    A.VerticalFlip(p=0.5),
-                    A.Rotate(limit=360, p=0.7),
-                    A.RandomBrightnessContrast(
-                        brightness_limit=0.2, contrast_limit=0.2, p=0.5
-                    ),
-                ],
-                additional_targets={"mask": "mask"},
-            )
+            self.augmentations = self._build_augmentation_pipeline(augmentation_config)
         else:
             self.augmentations = None
 
         self.indexes = np.arange(len(self.file_paths))
         self.on_epoch_end()
+
+    def _build_augmentation_pipeline(
+        self, config: Optional[dict] = None
+    ) -> A.Compose:
+        """Build the augmentation pipeline from config.
+
+        Args:
+            config: Augmentation configuration dict.
+
+        Returns:
+            Albumentations Compose pipeline.
+        """
+        config = config or {}
+
+        transforms = []
+
+        # Horizontal flip
+        if config.get("horizontal_flip", True):
+            transforms.append(A.HorizontalFlip(p=0.5))
+
+        # Vertical flip
+        if config.get("vertical_flip", True):
+            transforms.append(A.VerticalFlip(p=0.5))
+
+        # Rotation
+        rotation_limit = config.get("rotation_limit", 360)
+        rotation_prob = config.get("rotation_prob", 0.7)
+        if rotation_limit > 0 and rotation_prob > 0:
+            transforms.append(A.Rotate(limit=rotation_limit, p=rotation_prob))
+
+        # Brightness and contrast
+        brightness_limit = config.get("brightness_limit", 0.2)
+        contrast_limit = config.get("contrast_limit", 0.2)
+        bc_prob = config.get("brightness_contrast_prob", 0.5)
+        if (brightness_limit > 0 or contrast_limit > 0) and bc_prob > 0:
+            transforms.append(
+                A.RandomBrightnessContrast(
+                    brightness_limit=brightness_limit,
+                    contrast_limit=contrast_limit,
+                    p=bc_prob,
+                )
+            )
+
+        return A.Compose(transforms, additional_targets={"mask": "mask"})
 
     def __len__(self) -> int:
         """Return the number of batches per epoch."""

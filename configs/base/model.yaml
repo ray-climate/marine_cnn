@@ -1,0 +1,9 @@
+# Base model configuration
+# U-Net with ResNet encoder for submarine volcano segmentation
+
+model:
+  name: "unet"
+  encoder: "resnet18"
+  pretrained: true
+  in_channels: 12
+  num_classes: 1

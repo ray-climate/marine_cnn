@@ -66,11 +66,35 @@ class SplitConfig:
 
 @dataclass
 class AugmentationConfig:
+    """Data augmentation configuration."""
+
     enabled: bool = True
     horizontal_flip: bool = True
     vertical_flip: bool = True
     random_rotate: bool = True
     normalize: bool = True
+    # Detailed augmentation parameters
+    rotation_limit: int = 360
+    rotation_prob: float = 0.7
+    brightness_limit: float = 0.2
+    contrast_limit: float = 0.2
+    brightness_contrast_prob: float = 0.5
+
+
+@dataclass
+class LossConfig:
+    """Loss function configuration."""
+
+    dice_weight: float = 1.0
+    focal_weight: float = 1.0
+
+
+@dataclass
+class CallbacksConfig:
+    """Callbacks configuration."""
+
+    monitor_metric: str = "val_loss"
+    monitor_mode: str = "min"
 
 
 @dataclass
@@ -81,6 +105,8 @@ class Config:
     augmentation: AugmentationConfig = field(default_factory=AugmentationConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
+    loss: LossConfig = field(default_factory=LossConfig)
+    callbacks: CallbacksConfig = field(default_factory=CallbacksConfig)
 
     @classmethod
     def from_yaml(cls, path: Union[str, Path]) -> "Config":
@@ -99,6 +125,8 @@ class Config:
             augmentation=AugmentationConfig(**raw.get("augmentation", {})),
             model=ModelConfig(**raw.get("model", {})),
             train=TrainConfig(**raw.get("train", {})),
+            loss=LossConfig(**raw.get("loss", {})),
+            callbacks=CallbacksConfig(**raw.get("callbacks", {})),
         )
 
     def validate(self) -> None:

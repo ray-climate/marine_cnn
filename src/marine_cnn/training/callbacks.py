@@ -115,6 +115,9 @@ def get_callbacks(
 ) -> List[Callback]:
     """Create standard training callbacks.
 
+    Automatically detects experiment directory structure (with plots/, logs/
+    subdirectories) and uses appropriate paths.
+
     Args:
         output_dir: Directory for saving outputs.
         model_name: Base name for model files.
@@ -131,13 +134,16 @@ def get_callbacks(
 
     callbacks = []
 
+    # Detect experiment directory structure
+    is_experiment = (output_dir / "plots").exists() or (output_dir / "logs").exists()
+
     # Model checkpoints
     checkpoint_dir = output_dir / "checkpoints"
     checkpoint_dir.mkdir(exist_ok=True)
 
     # Save best model
     checkpoint_best = ModelCheckpoint(
-        str(checkpoint_dir / f"{model_name}_best.h5"),
+        str(checkpoint_dir / "best.h5"),
         monitor=monitor,
         verbose=1,
         save_best_only=True,
@@ -147,7 +153,7 @@ def get_callbacks(
 
     # Save latest model every epoch (for resuming after timeout)
     checkpoint_latest = ModelCheckpoint(
-        str(checkpoint_dir / f"{model_name}_latest.h5"),
+        str(checkpoint_dir / "latest.h5"),
         verbose=0,
         save_best_only=False,
     )
@@ -163,18 +169,26 @@ def get_callbacks(
     )
     callbacks.append(early_stopping)
 
+    # Determine paths based on directory structure
+    if is_experiment:
+        plots_dir = output_dir / "plots"
+        logs_dir = output_dir / "logs"
+        plots_dir.mkdir(exist_ok=True)
+        logs_dir.mkdir(exist_ok=True)
+        plot_path = plots_dir / "history.png"
+        csv_path = logs_dir / "metrics.csv"
+    else:
+        plot_path = output_dir / f"{model_name}_history.png"
+        csv_path = output_dir / f"{model_name}_log.csv"
+
     # Training history plot
     if save_history_plot:
-        plot_callback = PlotHistory(
-            plot_file=str(output_dir / f"{model_name}_history.png")
-        )
+        plot_callback = PlotHistory(plot_file=str(plot_path))
         callbacks.append(plot_callback)
 
     # CSV logger
     if save_csv_log:
-        csv_logger = CSVLogger(
-            str(output_dir / f"{model_name}_log.csv"), append=True, separator=","
-        )
+        csv_logger = CSVLogger(str(csv_path), append=True, separator=",")
         callbacks.append(csv_logger)
 
     return callbacks

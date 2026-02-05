@@ -1,0 +1,37 @@
+# Base training configuration
+# Default hyperparameters for model training
+
+train:
+  epochs: 800
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_epochs: 10
+  min_lr: 0.000001
+  patience: 100
+  use_amp: true
+  checkpoint_every: 50
+  num_workers: 4
+  seed: 42
+  output_dir: "outputs"
+
+loss:
+  dice_weight: 1.0
+  focal_weight: 1.0
+
+augmentation:
+  enabled: true
+  horizontal_flip: true
+  vertical_flip: true
+  random_rotate: true
+  normalize: true
+  # Detailed parameters
+  rotation_limit: 360
+  rotation_prob: 0.7
+  brightness_limit: 0.2
+  contrast_limit: 0.2
+  brightness_contrast_prob: 0.5
+
+callbacks:
+  monitor_metric: "val_loss"
+  monitor_mode: "min"

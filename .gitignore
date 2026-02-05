@@ -82,7 +82,7 @@ data/
 
 # Experiment outputs
 outputs/
-experiments/
+/experiments/
 
 # Generated figures
 figures/

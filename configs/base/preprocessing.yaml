@@ -1,0 +1,20 @@
+# Base preprocessing configuration
+# This file contains default preprocessing settings for patch extraction
+
+data:
+  raw_dir: "data/raw"
+  output_dir: "data/processed"
+  stats_path: "data/stats.npz"
+  bands: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]  # 12 spectral bands, skip band 13 (SCL)
+
+preprocessing:
+  patch_size: 256
+  stride: 230  # overlap = patch_size - stride = 26px
+  min_mask_ratio: 0.0  # minimum fraction of positive pixels to keep patch
+
+split:
+  train: 0.7
+  val: 0.15
+  test: 0.15
+  seed: 42
+  by_image: true  # Split by source image to prevent data leakage
