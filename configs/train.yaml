@@ -1,0 +1,39 @@
+# Training configuration for submarine volcano segmentation
+# Usage: python scripts/train.py --config configs/train.yaml
+
+# Data paths
+data:
+  output_dir: "data/processed"
+  stats_path: "data/stats.npz"
+  bands: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+# Model architecture
+model:
+  name: "unet"
+  encoder: "resnet18"
+  pretrained: true
+  in_channels: 12
+  num_classes: 1
+
+# Training hyperparameters
+train:
+  epochs: 800
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_epochs: 10
+  min_lr: 0.000001
+  patience: 100
+  use_amp: true
+  checkpoint_every: 50
+  num_workers: 4
+  seed: 42
+  output_dir: "outputs"
+
+# Augmentation settings (applied to training data)
+augmentation:
+  enabled: true
+  horizontal_flip: true
+  vertical_flip: true
+  random_rotate: true
+  normalize: true

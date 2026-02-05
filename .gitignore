@@ -1,0 +1,123 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Translations
+*.mo
+*.pot
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# DVC - data directories
+data/
+
+# Experiment outputs
+outputs/
+experiments/
+
+# Generated figures
+figures/
+
+# SLURM job logs (in root directory)
+*.err
+*.out
+
+# Large files
+*.tif
+*.tiff
+
+# Model checkpoints (except test fixtures)
+*.h5
+*.hdf5
+*.pt
+*.pth
+*.ckpt
+!tests/fixtures/*.h5
+
+# Credentials and secrets
+credentials.json
+*_credentials.json
+*.pem
+*.key
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# DVC cache
+.dvc/cache/
+.dvc/tmp/
+
+# Temporary files
+tmp/
+temp/
+*.tmp

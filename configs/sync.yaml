@@ -1,0 +1,39 @@
+# Data sync configuration
+# Maps Google Drive folders to local directories
+
+# rclone remote name (run 'rclone listremotes' to see available remotes)
+rclone_remote: google
+
+# Folders to PULL from Google Drive (remote -> local)
+pull_folders:
+  # Raw training data from GEE
+  raw:
+    remote_path: marine_cnn/training_data
+    local_path: data/raw
+    description: Raw training images and masks from GEE
+
+  # Data for prediction/inference
+  predict:
+    remote_path: marine_cnn/predict_data
+    local_path: data/predict
+    description: Images for prediction/inference
+
+# Folders to PUSH to Google Drive (local -> remote)
+push_folders:
+  # Processed patches and figures
+  processed:
+    local_path: data/processed
+    remote_path: marine_cnn/processed
+    description: Processed patches and visualizations
+
+  # Trained models
+  models:
+    local_path: models
+    remote_path: marine_cnn/models
+    description: Trained model checkpoints
+
+  # Results and outputs
+  results:
+    local_path: results
+    remote_path: marine_cnn/results
+    description: Evaluation results and predictions
