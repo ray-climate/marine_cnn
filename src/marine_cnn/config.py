@@ -17,6 +17,8 @@ class DataConfig:
     bands: List[int] = field(
         default_factory=lambda: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     )
+    compute_ratios: bool = False
+    ratio_scale: float = 2000.0
 
 
 @dataclass
@@ -46,6 +48,8 @@ class TrainConfig:
     num_workers: int = 4
     seed: int = 42
     output_dir: str = "outputs"
+    lr_schedule: str = "plateau"
+    freeze_encoder_epochs: int = 0
 
 
 @dataclass
@@ -79,6 +83,14 @@ class AugmentationConfig:
     brightness_limit: float = 0.2
     contrast_limit: float = 0.2
     brightness_contrast_prob: float = 0.5
+    # Additional augmentations
+    gaussian_noise: bool = False
+    gaussian_noise_var_limit: Tuple[float, float] = (10.0, 50.0)
+    channel_shuffle: bool = False
+    elastic_transform: bool = False
+    elastic_transform_prob: float = 0.3
+    # Class-balanced sampling
+    balance_classes: bool = False
 
 
 @dataclass
@@ -150,6 +162,16 @@ class Config:
         if not self.data.bands:
             raise ValueError("At least one band must be specified")
 
+        # Check ratio band requirements
+        if self.data.compute_ratios:
+            required_bands = {2, 3, 4, 8}
+            missing = required_bands - set(self.data.bands)
+            if missing:
+                raise ValueError(
+                    f"compute_ratios requires bands {sorted(required_bands)}, "
+                    f"missing: {sorted(missing)}"
+                )
+
         # Check training values
         if self.train.epochs <= 0:
             raise ValueError("epochs must be positive")
@@ -159,6 +181,13 @@ class Config:
             raise ValueError("learning_rate must be positive")
         if self.train.patience <= 0:
             raise ValueError("patience must be positive")
+
+        # Check lr_schedule
+        valid_schedules = ("cosine", "plateau")
+        if self.train.lr_schedule not in valid_schedules:
+            raise ValueError(
+                f"lr_schedule must be one of {valid_schedules}, got '{self.train.lr_schedule}'"
+            )
 
         # Check model values
         if self.model.in_channels <= 0:

@@ -129,6 +129,27 @@ class TestFindImageMaskPairs:
         pairs = find_image_mask_pairs(temp_dir)
         assert pairs == []
 
+    def test_find_pairs_annotation_convention(self, temp_dir):
+        """Test finding pairs with annotation naming convention."""
+        # Create annotation-style files: *_all_bands.tif -> *_all_bands_false_rgb.png
+        for name in ["site_X", "site_Y"]:
+            (temp_dir / f"{name}_all_bands.tif").touch()
+            (temp_dir / f"{name}_all_bands_false_rgb.png").touch()
+
+        pairs = find_image_mask_pairs(
+            temp_dir,
+            image_suffix="_all_bands",
+            mask_suffix="_RGB_mask",  # Won't match GEE style
+            image_ext=".tif",
+            mask_ext=".png",
+        )
+
+        assert len(pairs) == 2
+        # Verify mask paths use the _false_rgb suffix
+        mask_names = {p[1].name for p in pairs}
+        assert "site_X_all_bands_false_rgb.png" in mask_names
+        assert "site_Y_all_bands_false_rgb.png" in mask_names
+
     def test_find_pairs_sorted_order(self, temp_dir):
         """Test that pairs are returned in sorted order."""
         # Create pairs in reverse alphabetical order

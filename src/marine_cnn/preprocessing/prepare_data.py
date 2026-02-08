@@ -15,6 +15,43 @@ from .patcher import Patch, extract_patches, save_patch
 logger = logging.getLogger(__name__)
 
 
+def _compute_ratio_bands(
+    image: np.ndarray,
+    bands: List[int],
+    scale: float = 2000.0,
+    eps: float = 1e-6,
+) -> np.ndarray:
+    """Compute spectral ratio bands and append to image.
+
+    Computes NIR/green, NIR/red, green/blue ratios, scales them to
+    match Sentinel-2 reflectance range, and concatenates to the image.
+
+    Args:
+        image: Array of shape (C, H, W) with selected bands.
+        bands: List of 1-indexed band numbers corresponding to image channels.
+        scale: Multiply ratios by this value (default 2000.0 so that after
+               /10000 normalization, ratios land in ~0-1).
+        eps: Small value to avoid division by zero.
+
+    Returns:
+        Array of shape (C+3, H, W) with ratio bands appended.
+    """
+    # Build index map: Sentinel-2 band number -> channel index
+    band_to_idx = {b: i for i, b in enumerate(bands)}
+
+    nir = image[band_to_idx[8]].astype(np.float64)
+    green = image[band_to_idx[3]].astype(np.float64)
+    red = image[band_to_idx[4]].astype(np.float64)
+    blue = image[band_to_idx[2]].astype(np.float64)
+
+    nir_green = (nir / (green + eps) * scale).astype(np.float32)
+    nir_red = (nir / (red + eps) * scale).astype(np.float32)
+    green_blue = (green / (blue + eps) * scale).astype(np.float32)
+
+    ratios = np.stack([nir_green, nir_red, green_blue], axis=0)
+    return np.concatenate([image, ratios], axis=0)
+
+
 def split_by_image(
     image_paths: List[Path],
     train_ratio: float,
@@ -114,6 +151,14 @@ def prepare_dataset(config: Config) -> Dict[str, int]:
             # Load image and mask
             image = load_geotiff(image_path, bands=config.data.bands)
             mask = load_mask(mask_path)
+
+            # Compute and append ratio bands if requested
+            if config.data.compute_ratios:
+                image = _compute_ratio_bands(
+                    image,
+                    bands=config.data.bands,
+                    scale=config.data.ratio_scale,
+                )
 
             # Extract patches
             patches = extract_patches(

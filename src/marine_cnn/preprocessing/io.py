@@ -79,9 +79,10 @@ def find_image_mask_pairs(
 ) -> List[Tuple[Path, Path]]:
     """Find matching image and mask file pairs.
 
-    Supports two naming conventions:
+    Supports three naming conventions (tried in order):
     1. GEE export style: *_all_bands.tif -> *_RGB_mask.png
-    2. Simple style: image.tif -> image_mask.tif
+    2. Annotation style: *_all_bands.tif -> *_all_bands_false_rgb.png
+    3. Simple style: image.tif -> image_mask.tif
 
     Args:
         raw_dir: Directory containing raw images and masks.
@@ -108,6 +109,14 @@ def find_image_mask_pairs(
 
         if mask_path.exists():
             pairs.append((image_path, mask_path))
+
+    # If no pairs found, try annotation style: *_all_bands.tif -> *_all_bands_false_rgb.png
+    if not pairs:
+        for image_path in sorted(raw_dir.glob(f"*{image_suffix}{image_ext}")):
+            mask_name = f"{image_path.stem}_false_rgb{mask_ext}"
+            mask_path = image_path.parent / mask_name
+            if mask_path.exists():
+                pairs.append((image_path, mask_path))
 
     # If no pairs found, try simple naming convention: image.tif -> image_mask.tif
     if not pairs:

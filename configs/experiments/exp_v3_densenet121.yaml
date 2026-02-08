@@ -1,0 +1,74 @@
+# Experiment: exp_v3_densenet121
+# 15-channel (12 bands + 3 ratios) with DenseNet121 encoder — dense connections.
+#
+# Run with:
+#   python scripts/train.py -e exp_v3_densenet121 --config configs/experiments/exp_v3_densenet121.yaml
+
+data:
+  raw_dir: "data/annotation"
+  output_dir: "data/processed"
+  stats_path: "data/stats.npz"
+  bands: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  compute_ratios: true
+  ratio_scale: 2000.0
+
+preprocessing:
+  patch_size: 256
+  stride: 230
+  min_mask_ratio: 0.0
+
+split:
+  train: 0.7
+  val: 0.15
+  test: 0.15
+  seed: 42
+  by_image: true
+
+model:
+  name: "unet"
+  encoder: "densenet121"
+  pretrained: true
+  in_channels: 15
+  num_classes: 1
+
+train:
+  epochs: 200
+  batch_size: 16
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  warmup_epochs: 10
+  min_lr: 0.000001
+  patience: 40
+  use_amp: true
+  checkpoint_every: 20
+  num_workers: 4
+  seed: 42
+  output_dir: "outputs"
+  lr_schedule: "cosine"
+  freeze_encoder_epochs: 0
+
+loss:
+  dice_weight: 3.0
+  focal_weight: 0.5
+
+augmentation:
+  enabled: true
+  horizontal_flip: true
+  vertical_flip: true
+  random_rotate: true
+  normalize: true
+  rotation_limit: 360
+  rotation_prob: 0.7
+  brightness_limit: 0.2
+  contrast_limit: 0.2
+  brightness_contrast_prob: 0.5
+  gaussian_noise: false
+  gaussian_noise_var_limit: [10.0, 50.0]
+  channel_shuffle: false
+  elastic_transform: false
+  elastic_transform_prob: 0.3
+  balance_classes: false
+
+callbacks:
+  monitor_metric: "val_loss"
+  monitor_mode: "min"
