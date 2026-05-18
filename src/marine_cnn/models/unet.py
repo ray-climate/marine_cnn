@@ -105,6 +105,55 @@ def _transfer_pretrained_weights(
                 )
 
 
+_DECODER_PREFIXES = ("decoder_", "final_", "sigmoid", "softmax")
+
+
+def _is_encoder_layer(layer) -> bool:
+    """Check if a layer belongs to the encoder (not decoder/head)."""
+    return not any(layer.name.startswith(p) for p in _DECODER_PREFIXES)
+
+
+def freeze_encoder(model: tf.keras.Model, encoder_name: str = "") -> int:
+    """Freeze encoder layers (set trainable=False).
+
+    In segmentation_models U-Net, encoder layers are all layers whose names
+    do NOT start with decoder/final/output prefixes.
+
+    Args:
+        model: Keras model containing the encoder.
+        encoder_name: Encoder backbone name (kept for API compatibility).
+
+    Returns:
+        Number of layers frozen.
+    """
+    count = 0
+    for layer in model.layers:
+        if _is_encoder_layer(layer):
+            layer.trainable = False
+            count += 1
+    logger.info(f"Froze {count} encoder layers")
+    return count
+
+
+def unfreeze_encoder(model: tf.keras.Model, encoder_name: str = "") -> int:
+    """Unfreeze encoder layers (set trainable=True).
+
+    Args:
+        model: Keras model containing the encoder.
+        encoder_name: Encoder backbone name (kept for API compatibility).
+
+    Returns:
+        Number of layers unfrozen.
+    """
+    count = 0
+    for layer in model.layers:
+        if _is_encoder_layer(layer):
+            layer.trainable = True
+            count += 1
+    logger.info(f"Unfroze {count} encoder layers")
+    return count
+
+
 def create_model(
     backbone: str = "resnet18",
     input_shape: tuple = (256, 256, 12),

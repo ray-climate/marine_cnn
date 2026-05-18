@@ -190,3 +190,157 @@ class TestMarineDataGenerator:
         X, y = generator[0]
         assert X.dtype == np.float32
         assert y.dtype == np.float32
+
+    def test_gaussian_noise_augmentation(self, sample_patches_dir):
+        """Test that Gaussian noise augmentation can be enabled."""
+        aug_config = {
+            "gaussian_noise": True,
+            "gaussian_noise_var_limit": (10.0, 50.0),
+        }
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=True,
+            n_channels=12,
+            augmentation_config=aug_config,
+        )
+        X, y = generator[0]
+        assert X.shape == (2, 64, 64, 12)
+
+    def test_elastic_transform_augmentation(self, sample_patches_dir):
+        """Test that elastic transform augmentation can be enabled."""
+        aug_config = {
+            "elastic_transform": True,
+            "elastic_transform_prob": 0.5,
+        }
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=True,
+            n_channels=12,
+            augmentation_config=aug_config,
+        )
+        X, y = generator[0]
+        assert X.shape == (2, 64, 64, 12)
+
+    def test_channel_shuffle_augmentation(self, sample_patches_dir):
+        """Test that channel shuffle augmentation can be enabled."""
+        aug_config = {
+            "channel_shuffle": True,
+        }
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=True,
+            n_channels=12,
+            augmentation_config=aug_config,
+        )
+        X, y = generator[0]
+        assert X.shape == (2, 64, 64, 12)
+
+    def test_all_new_augmentations_combined(self, sample_patches_dir):
+        """Test all new augmentations enabled together."""
+        aug_config = {
+            "gaussian_noise": True,
+            "gaussian_noise_var_limit": (10.0, 50.0),
+            "elastic_transform": True,
+            "elastic_transform_prob": 0.3,
+            "channel_shuffle": True,
+        }
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=True,
+            n_channels=12,
+            augmentation_config=aug_config,
+        )
+        X, y = generator[0]
+        assert X.shape == (2, 64, 64, 12)
+        assert y.shape == (2, 64, 64, 1)
+
+
+class TestBalancedSampling:
+    """Test class-balanced sampling."""
+
+    def test_balanced_sampling_init(self, sample_patches_dir):
+        """Test that balanced sampling scans patches correctly."""
+        # sample_patches_dir has 10 patches: even indices have masks, odd have zero masks
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=False,
+            n_channels=12,
+            balance_classes=True,
+        )
+        # 5 positive (indices 0,2,4,6,8), 5 negative (indices 1,3,5,7,9)
+        assert len(generator._positive_indices) == 5
+        assert len(generator._negative_indices) == 5
+
+    def test_balanced_sampling_equal_distribution(self, sample_patches_dir):
+        """Test that balanced sampling produces roughly equal pos/neg patches."""
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=False,
+            n_channels=12,
+            balance_classes=True,
+        )
+        # With 5 positive and 5 negative, indexes should have 10 entries
+        assert len(generator.indexes) == 10
+
+    def test_balanced_sampling_oversamples_minority(self, temp_dir, sample_image, sample_mask):
+        """Test oversampling when classes are imbalanced."""
+        patches_dir = temp_dir / "imbalanced"
+        patches_dir.mkdir()
+
+        # Create 8 negative patches and 2 positive
+        for i in range(10):
+            mask = sample_mask if i < 2 else np.zeros_like(sample_mask)
+            np.savez_compressed(
+                patches_dir / f"patch_{i:06d}.npz",
+                image=sample_image,
+                mask=mask,
+                source_image="test",
+                row=0,
+                col=i,
+            )
+
+        generator = MarineDataGenerator.from_directory(
+            data_dir=patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=False,
+            n_channels=12,
+            balance_classes=True,
+        )
+
+        assert len(generator._positive_indices) == 2
+        assert len(generator._negative_indices) == 8
+        # After balancing: 8 positive (oversampled) + 8 negative = 16
+        assert len(generator.indexes) == 16
+
+    def test_balanced_sampling_disabled_by_default(self, sample_patches_dir):
+        """Test that balanced sampling is disabled by default."""
+        generator = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            shuffle=False,
+            augment=False,
+            n_channels=12,
+        )
+        assert generator.balance_classes is False
+        assert len(generator.indexes) == 10

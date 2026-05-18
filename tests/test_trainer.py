@@ -8,10 +8,11 @@ import pytest
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
 os.environ["SM_FRAMEWORK"] = "tf.keras"
 
+import numpy as np
 import tensorflow as tf
 
-from marine_cnn.models import create_model
-from marine_cnn.training import MarineDataGenerator, Trainer
+from marine_cnn.models import create_model, freeze_encoder, unfreeze_encoder
+from marine_cnn.training import EncoderUnfreezeCallback, MarineDataGenerator, Trainer
 from marine_cnn.training.trainer import compile_model, seed_everything
 
 
@@ -281,3 +282,201 @@ class TestTrainerLoadWeights:
 
         with pytest.raises(FileNotFoundError):
             trainer.load_weights(temp_dir / "nonexistent.h5")
+
+
+class TestCosineSchedule:
+    """Test cosine annealing LR schedule."""
+
+    def test_cosine_schedule_values(self, sample_patches_dir, temp_dir):
+        """Verify LR values at different epochs match expected cosine curve."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        train_gen = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            n_channels=12,
+        )
+
+        initial_lr = 0.001
+        min_lr = 1e-6
+        warmup_epochs = 2
+        total_epochs = 10
+
+        trainer = Trainer(
+            model=model,
+            train_generator=train_gen,
+            val_generator=train_gen,
+            output_dir=temp_dir,
+            epochs=total_epochs,
+            learning_rate=initial_lr,
+            min_lr=min_lr,
+            warmup_epochs=warmup_epochs,
+            lr_schedule="cosine",
+        )
+
+        callback = trainer._create_cosine_schedule_callback()
+
+        # Test warmup phase: epoch 0 should be initial_lr * 1/2
+        lr_epoch_0 = callback.schedule(0, initial_lr)
+        assert abs(lr_epoch_0 - initial_lr * 1 / warmup_epochs) < 1e-10
+
+        # Test warmup phase: epoch 1 should be initial_lr * 2/2
+        lr_epoch_1 = callback.schedule(1, initial_lr)
+        assert abs(lr_epoch_1 - initial_lr) < 1e-10
+
+        # Test cosine phase: epoch 2 (start of cosine) should be ~initial_lr
+        lr_epoch_2 = callback.schedule(2, initial_lr)
+        expected = min_lr + 0.5 * (initial_lr - min_lr) * (1 + np.cos(np.pi * 0 / 8))
+        assert abs(lr_epoch_2 - expected) < 1e-10
+
+        # Test cosine phase: last epoch should approach min_lr
+        lr_last = callback.schedule(total_epochs - 1, initial_lr)
+        # At progress = 7/8, not quite at min_lr but close
+        assert lr_last < initial_lr
+        assert lr_last > min_lr
+
+    def test_cosine_schedule_no_warmup(self, sample_patches_dir, temp_dir):
+        """Test cosine schedule with warmup_epochs=0."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        train_gen = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            n_channels=12,
+        )
+
+        trainer = Trainer(
+            model=model,
+            train_generator=train_gen,
+            val_generator=train_gen,
+            output_dir=temp_dir,
+            epochs=10,
+            learning_rate=0.001,
+            min_lr=1e-6,
+            warmup_epochs=0,
+            lr_schedule="cosine",
+        )
+
+        callback = trainer._create_cosine_schedule_callback()
+
+        # Epoch 0 should start at initial_lr (progress=0 => cos(0)=1)
+        lr_epoch_0 = callback.schedule(0, 0.001)
+        expected = 1e-6 + 0.5 * (0.001 - 1e-6) * (1 + np.cos(0))
+        assert abs(lr_epoch_0 - expected) < 1e-10
+
+    def test_trainer_init_with_cosine(self, sample_patches_dir, temp_dir):
+        """Test Trainer can be initialized with cosine schedule."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        train_gen = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            n_channels=12,
+        )
+
+        trainer = Trainer(
+            model=model,
+            train_generator=train_gen,
+            val_generator=train_gen,
+            output_dir=temp_dir,
+            lr_schedule="cosine",
+        )
+
+        assert trainer.lr_schedule == "cosine"
+
+
+class TestEncoderFreezing:
+    """Test encoder freeze/unfreeze functionality."""
+
+    def test_freeze_encoder(self):
+        """Test that freezing makes encoder layers non-trainable."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        count = freeze_encoder(model, "resnet18")
+        assert count > 0
+
+        # Verify encoder layers are frozen
+        for layer in model.layers:
+            if layer.name.startswith("resnet18"):
+                assert layer.trainable is False
+
+    def test_unfreeze_encoder(self):
+        """Test that unfreezing makes encoder layers trainable again."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        freeze_encoder(model, "resnet18")
+        count = unfreeze_encoder(model, "resnet18")
+        assert count > 0
+
+        for layer in model.layers:
+            if layer.name.startswith("resnet18"):
+                assert layer.trainable is True
+
+    def test_freeze_unfreeze_roundtrip(self):
+        """Test that freeze then unfreeze restores original state."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        # All layers should be trainable initially
+        original_trainable = {
+            layer.name: layer.trainable for layer in model.layers
+        }
+
+        freeze_encoder(model, "resnet18")
+        unfreeze_encoder(model, "resnet18")
+
+        for layer in model.layers:
+            assert layer.trainable == original_trainable[layer.name]
+
+    def test_trainer_with_encoder_freezing(self, sample_patches_dir, temp_dir):
+        """Test Trainer initialization with encoder freezing."""
+        model = create_model(
+            backbone="resnet18",
+            input_shape=(64, 64, 12),
+            encoder_weights=None,
+        )
+
+        train_gen = MarineDataGenerator.from_directory(
+            data_dir=sample_patches_dir,
+            batch_size=2,
+            dim=(64, 64, 12),
+            n_channels=12,
+        )
+
+        trainer = Trainer(
+            model=model,
+            train_generator=train_gen,
+            val_generator=train_gen,
+            output_dir=temp_dir,
+            freeze_encoder_epochs=5,
+            encoder_name="resnet18",
+        )
+
+        assert trainer.freeze_encoder_epochs == 5
+        assert trainer.encoder_name == "resnet18"

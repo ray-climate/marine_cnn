@@ -31,6 +31,7 @@ class MarineDataGenerator(Sequence):
         normalize: bool = True,
         scale_factor: float = 10000.0,
         augmentation_config: Optional[dict] = None,
+        balance_classes: bool = False,
     ):
         """Initialize the data generator.
 
@@ -52,6 +53,12 @@ class MarineDataGenerator(Sequence):
                 - brightness_limit (float): Brightness adjustment limit (default: 0.2)
                 - contrast_limit (float): Contrast adjustment limit (default: 0.2)
                 - brightness_contrast_prob (float): Brightness/contrast probability (default: 0.5)
+                - gaussian_noise (bool): Add Gaussian noise (default: False)
+                - gaussian_noise_var_limit (tuple): Variance range for noise (default: (10.0, 50.0))
+                - channel_shuffle (bool): Randomly shuffle channels (default: False)
+                - elastic_transform (bool): Elastic deformation (default: False)
+                - elastic_transform_prob (float): Elastic transform probability (default: 0.3)
+            balance_classes: Whether to balance positive/negative patches via oversampling.
         """
         self.file_paths = [str(p) for p in file_paths]
         self.batch_size = batch_size
@@ -62,12 +69,21 @@ class MarineDataGenerator(Sequence):
         self.augment = augment
         self.normalize = normalize
         self.scale_factor = scale_factor
+        self.balance_classes = balance_classes
 
         # Setup augmentation pipeline
         if self.augment:
             self.augmentations = self._build_augmentation_pipeline(augmentation_config)
         else:
             self.augmentations = None
+
+        # Build class-balanced indexes if requested
+        if self.balance_classes:
+            self._positive_indices, self._negative_indices = self._scan_class_balance()
+            logger.info(
+                f"Class balance: {len(self._positive_indices)} positive, "
+                f"{len(self._negative_indices)} negative patches"
+            )
 
         self.indexes = np.arange(len(self.file_paths))
         self.on_epoch_end()
@@ -114,11 +130,44 @@ class MarineDataGenerator(Sequence):
                 )
             )
 
+        # Gaussian noise
+        if config.get("gaussian_noise", False):
+            var_limit = config.get("gaussian_noise_var_limit", (10.0, 50.0))
+            transforms.append(A.GaussNoise(var_limit=var_limit, p=0.3))
+
+        # Elastic transform
+        if config.get("elastic_transform", False):
+            elastic_prob = config.get("elastic_transform_prob", 0.3)
+            transforms.append(
+                A.ElasticTransform(alpha=120, sigma=120 * 0.05, p=elastic_prob)
+            )
+
+        # Channel shuffle
+        if config.get("channel_shuffle", False):
+            transforms.append(A.ChannelShuffle(p=0.05))
+
         return A.Compose(transforms, additional_targets={"mask": "mask"})
+
+    def _scan_class_balance(self) -> Tuple[np.ndarray, np.ndarray]:
+        """Scan patches to classify as positive or negative.
+
+        Returns:
+            Tuple of (positive_indices, negative_indices) arrays.
+        """
+        positive = []
+        negative = []
+        for i, fp in enumerate(self.file_paths):
+            data = np.load(fp)
+            mask = data["mask"]
+            if mask.sum() > 0:
+                positive.append(i)
+            else:
+                negative.append(i)
+        return np.array(positive), np.array(negative)
 
     def __len__(self) -> int:
         """Return the number of batches per epoch."""
-        return int(np.ceil(len(self.file_paths) / self.batch_size))
+        return int(np.ceil(len(self.indexes) / self.batch_size))
 
     def __getitem__(self, index: int) -> Tuple[np.ndarray, np.ndarray]:
         """Generate one batch of data.
@@ -143,7 +192,24 @@ class MarineDataGenerator(Sequence):
         return X, y
 
     def on_epoch_end(self) -> None:
-        """Shuffle indexes after each epoch."""
+        """Update indexes after each epoch (shuffle and/or balance)."""
+        if self.balance_classes and len(self._positive_indices) > 0 and len(self._negative_indices) > 0:
+            # Oversample the minority class to match the majority
+            n_pos = len(self._positive_indices)
+            n_neg = len(self._negative_indices)
+            max_count = max(n_pos, n_neg)
+
+            if n_pos < n_neg:
+                pos_sampled = np.random.choice(self._positive_indices, size=max_count, replace=True)
+                neg_sampled = self._negative_indices.copy()
+            else:
+                pos_sampled = self._positive_indices.copy()
+                neg_sampled = np.random.choice(self._negative_indices, size=max_count, replace=True)
+
+            self.indexes = np.concatenate([pos_sampled, neg_sampled])
+        else:
+            self.indexes = np.arange(len(self.file_paths))
+
         if self.shuffle:
             np.random.shuffle(self.indexes)
 

@@ -15,7 +15,7 @@ from .patcher import Patch, extract_patches, save_patch
 logger = logging.getLogger(__name__)
 
 
-def _compute_ratio_bands(
+def compute_ratio_bands(
     image: np.ndarray,
     bands: List[int],
     scale: float = 2000.0,
@@ -154,7 +154,7 @@ def prepare_dataset(config: Config) -> Dict[str, int]:
 
             # Compute and append ratio bands if requested
             if config.data.compute_ratios:
-                image = _compute_ratio_bands(
+                image = compute_ratio_bands(
                     image,
                     bands=config.data.bands,
                     scale=config.data.ratio_scale,

@@ -3,9 +3,10 @@
 from .callbacks import PlotHistory, get_callbacks
 from .data_generator import MarineDataGenerator
 from .experiment import Experiment
-from .trainer import Trainer, compile_model
+from .trainer import EncoderUnfreezeCallback, Trainer, compile_model
 
 __all__ = [
+    "EncoderUnfreezeCallback",
     "Experiment",
     "MarineDataGenerator",
     "PlotHistory",

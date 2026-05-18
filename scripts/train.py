@@ -179,6 +179,11 @@ def main() -> int:
         "brightness_limit": config.augmentation.brightness_limit,
         "contrast_limit": config.augmentation.contrast_limit,
         "brightness_contrast_prob": config.augmentation.brightness_contrast_prob,
+        "gaussian_noise": config.augmentation.gaussian_noise,
+        "gaussian_noise_var_limit": config.augmentation.gaussian_noise_var_limit,
+        "channel_shuffle": config.augmentation.channel_shuffle,
+        "elastic_transform": config.augmentation.elastic_transform,
+        "elastic_transform_prob": config.augmentation.elastic_transform_prob,
     }
 
     train_generator = MarineDataGenerator.from_directory(
@@ -189,6 +194,7 @@ def main() -> int:
         augment=config.augmentation.enabled,
         n_channels=n_channels,
         augmentation_config=augmentation_config,
+        balance_classes=config.augmentation.balance_classes,
     )
     val_generator = MarineDataGenerator.from_directory(
         data_dir=val_dir,
@@ -234,6 +240,9 @@ def main() -> int:
         patience=config.train.patience,
         checkpoint_every=config.train.checkpoint_every,
         seed=config.train.seed,
+        lr_schedule=config.train.lr_schedule,
+        freeze_encoder_epochs=config.train.freeze_encoder_epochs,
+        encoder_name=config.model.encoder,
     )
 
     # Compile model with loss weights from config

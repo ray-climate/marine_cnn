@@ -46,8 +46,16 @@ def normalize_for_display(image: np.ndarray, percentile: float = 2) -> np.ndarra
     return image
 
 
+def normalize_s2(image: np.ndarray, vmin: float = 0, vmax: float = 3500) -> np.ndarray:
+    """Normalize Sentinel-2 reflectance to [0, 1] using fixed range (GDAL-style)."""
+    image = np.clip(image, vmin, vmax)
+    return (image - vmin) / (vmax - vmin)
+
+
 def get_rgb_composite(image: np.ndarray, rgb_bands: tuple = (3, 2, 1)) -> np.ndarray:
-    """Extract RGB composite from multi-band image.
+    """Extract true-color RGB composite from multi-band image.
+
+    Uses fixed Sentinel-2 reflectance range [0, 3500] for GDAL-style rendering.
 
     Args:
         image: Array of shape (C, H, W)
@@ -59,7 +67,27 @@ def get_rgb_composite(image: np.ndarray, rgb_bands: tuple = (3, 2, 1)) -> np.nda
     """
     r, g, b = rgb_bands
     rgb = np.stack([image[r], image[g], image[b]], axis=-1)
-    return normalize_for_display(rgb)
+    return normalize_s2(rgb)
+
+
+def get_false_rgb_composite(image: np.ndarray) -> np.ndarray:
+    """Extract false-color RGB from ratio bands (NIR/green, NIR/red, green/blue).
+
+    Assumes ratio bands are the last 3 channels (indices -3, -2, -1),
+    as appended by _compute_ratio_bands() with scale=2000.0.
+    Uses the same fixed-range normalization as true color.
+
+    Args:
+        image: Array of shape (C, H, W) where C >= 15 (12 bands + 3 ratios)
+
+    Returns:
+        RGB array of shape (H, W, 3)
+    """
+    nir_green = image[-3]  # NIR / green
+    nir_red = image[-2]    # NIR / red
+    green_blue = image[-1] # green / blue
+    rgb = np.stack([nir_green, nir_red, green_blue], axis=-1)
+    return normalize_s2(rgb)
 
 
 def visualize_patches(
@@ -71,11 +99,13 @@ def visualize_patches(
     show_info: bool = True,
     title: str = None,
 ):
-    """Visualize a list of patches with their masks.
+    """Visualize a list of patches with true-color RGB, false RGB, and mask.
+
+    Each patch group shows 3 panels: True Color | False RGB (ratios) | Mask.
 
     Args:
         patches: List of patch dictionaries
-        n_cols: Number of columns in the grid
+        n_cols: Number of patch groups per row
         figsize_per_patch: Size of each patch subplot
         rgb_bands: Band indices for RGB composite
         save_path: If provided, save figure to this path
@@ -84,10 +114,12 @@ def visualize_patches(
     """
     n_patches = len(patches)
     n_rows = (n_patches + n_cols - 1) // n_cols
+    panels_per_group = 3  # True Color, False RGB, Mask
+    has_ratios = patches[0]["image"].shape[0] >= 15
 
     fig, axes = plt.subplots(
-        n_rows, n_cols * 2,  # 2 columns per patch (image + mask)
-        figsize=(figsize_per_patch * n_cols * 2, figsize_per_patch * n_rows),
+        n_rows, n_cols * panels_per_group,
+        figsize=(figsize_per_patch * n_cols * panels_per_group, figsize_per_patch * n_rows),
         squeeze=False,
     )
 
@@ -96,32 +128,43 @@ def visualize_patches(
 
     for idx, patch in enumerate(patches):
         row = idx // n_cols
-        col = (idx % n_cols) * 2
+        base_col = (idx % n_cols) * panels_per_group
 
-        # Get RGB composite
-        rgb = get_rgb_composite(patch["image"], rgb_bands)
+        image = patch["image"]
         mask = patch["mask"]
 
-        # Plot image
-        ax_img = axes[row, col]
-        ax_img.imshow(rgb)
-        ax_img.axis("off")
+        # Panel 1: True Color RGB
+        rgb = get_rgb_composite(image, rgb_bands)
+        ax_rgb = axes[row, base_col]
+        ax_rgb.imshow(rgb)
+        ax_rgb.axis("off")
         if show_info:
-            ax_img.set_title(f"Patch {patch['path'].stem.split('_')[1]}\n(r={patch['row']}, c={patch['col']})", fontsize=8)
+            ax_rgb.set_title(f"True Color\n{patch['path'].stem.split('_')[1]}", fontsize=7)
 
-        # Plot mask
-        ax_mask = axes[row, col + 1]
+        # Panel 2: False RGB (ratio bands)
+        ax_false = axes[row, base_col + 1]
+        if has_ratios:
+            false_rgb = get_false_rgb_composite(image)
+            ax_false.imshow(false_rgb)
+        else:
+            ax_false.text(0.5, 0.5, "No ratio\nbands", ha="center", va="center", fontsize=8)
+        ax_false.axis("off")
+        if show_info:
+            ax_false.set_title("False RGB\n(NIR/G, NIR/R, G/B)", fontsize=7)
+
+        # Panel 3: Mask
+        ax_mask = axes[row, base_col + 2]
         ax_mask.imshow(mask, cmap="gray", vmin=0, vmax=1)
         ax_mask.axis("off")
         pos_ratio = 100 * mask.sum() / mask.size
-        ax_mask.set_title(f"Mask ({pos_ratio:.1f}% pos)", fontsize=8)
+        ax_mask.set_title(f"Mask ({pos_ratio:.1f}% pos)", fontsize=7)
 
     # Hide empty subplots
     for idx in range(n_patches, n_rows * n_cols):
         row = idx // n_cols
-        col = (idx % n_cols) * 2
-        axes[row, col].axis("off")
-        axes[row, col + 1].axis("off")
+        base_col = (idx % n_cols) * panels_per_group
+        for p in range(panels_per_group):
+            axes[row, base_col + p].axis("off")
 
     plt.tight_layout()
 
@@ -182,14 +225,14 @@ def main():
     parser.add_argument(
         "--n",
         type=int,
-        default=8,
-        help="Number of patches to show (default: 8)",
+        default=24,
+        help="Number of patches to show (default: 24)",
     )
     parser.add_argument(
         "--cols",
         type=int,
-        default=4,
-        help="Number of columns in grid (default: 4)",
+        default=6,
+        help="Number of patch groups per row (default: 6)",
     )
     parser.add_argument(
         "--index",

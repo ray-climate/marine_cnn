@@ -14,9 +14,9 @@ pull_folders:
 
   # Data for prediction/inference
   predict:
-    remote_path: marine_cnn/predict_data
+    remote_path: Sentinel2_L1C_raw_all
     local_path: data/predict
-    description: Images for prediction/inference
+    description: Sentinel-2 L1C raw scenes for prediction/inference
 
 # Folders to PUSH to Google Drive (local -> remote)
 push_folders:

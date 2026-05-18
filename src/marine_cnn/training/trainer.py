@@ -21,6 +21,7 @@ from tensorflow.keras.optimizers import Adam
 
 from .callbacks import get_callbacks
 from .data_generator import MarineDataGenerator
+from ..models.unet import freeze_encoder, unfreeze_encoder
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,44 @@ def compile_model(
     return model
 
 
+class EncoderUnfreezeCallback(tf.keras.callbacks.Callback):
+    """Callback to unfreeze encoder layers at a specified epoch.
+
+    Unfreezes encoder layers and recompiles the model to update optimizer state.
+    """
+
+    def __init__(
+        self,
+        unfreeze_epoch: int,
+        encoder_name: str,
+        learning_rate: float,
+        weight_decay: float,
+        dice_weight: float = 1.0,
+        focal_weight: float = 1.0,
+    ):
+        super().__init__()
+        self.unfreeze_epoch = unfreeze_epoch
+        self.encoder_name = encoder_name
+        self.learning_rate = learning_rate
+        self.weight_decay = weight_decay
+        self.dice_weight = dice_weight
+        self.focal_weight = focal_weight
+
+    def on_epoch_begin(self, epoch: int, logs=None):
+        if epoch == self.unfreeze_epoch:
+            unfreeze_encoder(self.model, self.encoder_name)
+            compile_model(
+                self.model,
+                learning_rate=self.learning_rate,
+                weight_decay=self.weight_decay,
+                dice_weight=self.dice_weight,
+                focal_weight=self.focal_weight,
+            )
+            logger.info(
+                f"Epoch {epoch}: Unfroze encoder and recompiled model"
+            )
+
+
 class Trainer:
     """Training manager for submarine volcano segmentation."""
 
@@ -102,6 +141,9 @@ class Trainer:
         patience: int = 100,
         checkpoint_every: int = 0,
         seed: int = 42,
+        lr_schedule: str = "plateau",
+        freeze_encoder_epochs: int = 0,
+        encoder_name: str = "resnet18",
     ):
         """Initialize the trainer.
 
@@ -114,10 +156,13 @@ class Trainer:
             learning_rate: Learning rate for optimizer.
             weight_decay: L2 weight decay regularization.
             warmup_epochs: Number of epochs for learning rate warmup.
-            min_lr: Minimum learning rate for ReduceLROnPlateau.
+            min_lr: Minimum learning rate for ReduceLROnPlateau or cosine schedule.
             patience: Early stopping patience.
             checkpoint_every: Save checkpoint every N epochs (0 to disable).
             seed: Random seed for reproducibility.
+            lr_schedule: LR schedule type: "cosine" or "plateau".
+            freeze_encoder_epochs: Freeze encoder for first N epochs (0 = disabled).
+            encoder_name: Name prefix for encoder layers (e.g., "resnet18").
         """
         seed_everything(seed)
 
@@ -132,6 +177,9 @@ class Trainer:
         self.min_lr = min_lr
         self.patience = patience
         self.checkpoint_every = checkpoint_every
+        self.lr_schedule = lr_schedule
+        self.freeze_encoder_epochs = freeze_encoder_epochs
+        self.encoder_name = encoder_name
 
         # Create output directory
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -160,6 +208,29 @@ class Trainer:
             return lr
 
         return tf.keras.callbacks.LearningRateScheduler(warmup_schedule, verbose=0)
+
+    def _create_cosine_schedule_callback(self) -> tf.keras.callbacks.Callback:
+        """Create a cosine annealing LR schedule with optional warmup.
+
+        Combines warmup and cosine decay into a single schedule:
+        - For epochs < warmup_epochs: linear warmup from 0 to initial_lr
+        - For remaining epochs: cosine decay from initial_lr to min_lr
+
+        Returns:
+            LearningRateScheduler callback with cosine annealing.
+        """
+        initial_lr = self.learning_rate
+        warmup_epochs = self.warmup_epochs
+        total_epochs = self.epochs
+        min_lr = self.min_lr
+
+        def cosine_schedule(epoch: int, lr: float) -> float:
+            if epoch < warmup_epochs:
+                return initial_lr * (epoch + 1) / warmup_epochs
+            progress = (epoch - warmup_epochs) / max(total_epochs - warmup_epochs, 1)
+            return min_lr + 0.5 * (initial_lr - min_lr) * (1 + np.cos(np.pi * progress))
+
+        return tf.keras.callbacks.LearningRateScheduler(cosine_schedule, verbose=0)
 
     def compile(
         self, dice_weight: float = 1.0, focal_weight: float = 1.0
@@ -201,23 +272,45 @@ class Trainer:
             monitor="val_loss",
         )
 
-        # Add warmup scheduler if configured
-        if self.warmup_epochs > 0:
-            warmup_callback = self._create_warmup_callback()
-            callbacks.append(warmup_callback)
-            logger.info(f"Using learning rate warmup for {self.warmup_epochs} epochs")
-
-        # Add ReduceLROnPlateau if min_lr is configured
-        if self.min_lr > 0 and self.min_lr < self.learning_rate:
-            reduce_lr = tf.keras.callbacks.ReduceLROnPlateau(
-                monitor="val_loss",
-                factor=0.5,
-                patience=self.patience // 3,  # Reduce LR faster than early stopping
-                min_lr=self.min_lr,
-                verbose=1,
+        # LR scheduling
+        if self.lr_schedule == "cosine":
+            cosine_callback = self._create_cosine_schedule_callback()
+            callbacks.append(cosine_callback)
+            logger.info(
+                f"Using cosine annealing LR schedule "
+                f"(warmup={self.warmup_epochs}, min_lr={self.min_lr})"
             )
-            callbacks.append(reduce_lr)
-            logger.info(f"Using ReduceLROnPlateau with min_lr={self.min_lr}")
+        else:
+            # Plateau mode: warmup + ReduceLROnPlateau
+            if self.warmup_epochs > 0:
+                warmup_callback = self._create_warmup_callback()
+                callbacks.append(warmup_callback)
+                logger.info(f"Using learning rate warmup for {self.warmup_epochs} epochs")
+
+            if self.min_lr > 0 and self.min_lr < self.learning_rate:
+                reduce_lr = tf.keras.callbacks.ReduceLROnPlateau(
+                    monitor="val_loss",
+                    factor=0.5,
+                    patience=self.patience // 3,
+                    min_lr=self.min_lr,
+                    verbose=1,
+                )
+                callbacks.append(reduce_lr)
+                logger.info(f"Using ReduceLROnPlateau with min_lr={self.min_lr}")
+
+        # Encoder freezing
+        if self.freeze_encoder_epochs > 0:
+            freeze_encoder(self.model, self.encoder_name)
+            unfreeze_cb = EncoderUnfreezeCallback(
+                unfreeze_epoch=self.freeze_encoder_epochs,
+                encoder_name=self.encoder_name,
+                learning_rate=self.learning_rate,
+                weight_decay=self.weight_decay,
+            )
+            callbacks.append(unfreeze_cb)
+            logger.info(
+                f"Encoder frozen for first {self.freeze_encoder_epochs} epochs"
+            )
 
         # Add periodic checkpoint if configured
         if self.checkpoint_every > 0:

@@ -31,7 +31,8 @@ marine_cnn/
 │   ├── compute_stats.py      # Compute normalization stats
 │   ├── visualize_patches.py  # Visualize training patches
 │   └── slurm/                # SLURM job scripts
-│       └── train_gpu.sh      # GPU training job
+│       ├── train_gpu.sh      # GPU training job (experiment-aware)
+│       └── submit_grid.sh    # Helper to launch 8-run grid + log runs
 │
 ├── configs/
 │   ├── base/                 # Base configuration files
@@ -39,19 +40,30 @@ marine_cnn/
 │   │   ├── model.yaml
 │   │   └── training.yaml
 │   ├── experiments/          # Self-contained experiment configs
-│   │   └── exp_001_baseline.yaml
+│   │   ├── exp_001_baseline.yaml
+│   │   ├── exp_002_improved.yaml
+│   │   ├── exp_A_lr_sweep.yaml
+│   │   ├── exp_B_plateau.yaml
+│   │   ├── exp_C_loss_overlap.yaml
+│   │   ├── exp_D_loss_balanced.yaml
+│   │   ├── exp_E_freeze_encoder.yaml
+│   │   ├── exp_F_resnet34.yaml
+│   │   ├── exp_G_efficientnetb3.yaml
+│   │   └── exp_H_strong_aug.yaml
 │   ├── default.yaml          # Legacy preprocessing config
 │   ├── train.yaml            # Legacy training config
 │   └── sync.yaml             # Google Drive sync mappings
 │
 ├── experiments/              # Experiment outputs (structured)
-│   ├── <exp_name>/
-│   │   ├── config.yaml       # Frozen config copy
-│   │   ├── checkpoints/      # Model checkpoints (best.h5, final.h5)
-│   │   ├── logs/             # Training logs (metrics.csv)
-│   │   ├── plots/            # Training visualizations
-│   │   └── summary.json      # Final metrics
-│   └── registry.csv          # Summary of all experiments
+│   ├── README.md             # Grid overview + launch checklist
+│   ├── runs.csv              # sbatch submission log
+│   ├── registry.csv          # Summary of all experiments
+│   └── <exp_name>/
+│       ├── config.yaml       # Frozen config copy
+│       ├── checkpoints/      # Model checkpoints (best.h5, final.h5)
+│       ├── logs/             # Training logs (metrics.csv)
+│       ├── plots/            # Training visualizations
+│       └── summary.json      # Final metrics
 │
 ├── tests/                    # Test suite
 │   ├── conftest.py           # Pytest fixtures
@@ -173,9 +185,18 @@ python scripts/train.py \
 python scripts/train.py --config configs/train.yaml -o outputs/local_test -v
 ```
 
-**SLURM submission:**
+**SLURM submission (single run):**
 ```bash
-sbatch scripts/slurm/train_gpu.sh
+# Pass EXP_ID/CONFIG_PATH so outputs land under experiments/<exp_id>/
+sbatch --export=ALL,EXP_ID=exp_test,CONFIG_PATH=configs/experiments/exp_001_baseline.yaml,EXTRA_ARGS=-v \
+    scripts/slurm/train_gpu.sh
+```
+
+**8-run nightly grid (recommended):**
+```bash
+chmod +x scripts/slurm/submit_grid.sh                # one-time
+DRY_RUN=1 ./scripts/slurm/submit_grid.sh             # preview sbatch calls
+./scripts/slurm/submit_grid.sh                       # submit + log to experiments/runs.csv
 ```
 
 ### Running Tests
@@ -202,6 +223,7 @@ PYTHONPATH=src pytest tests/test_config.py -v
 | Visualize patches | `python scripts/visualize_patches.py --positive-only --save out.png` |
 | **Training (new)** | `python scripts/train.py -e exp_name --config configs/experiments/exp_001_baseline.yaml` |
 | Train (legacy) | `python scripts/train.py --config configs/train.yaml -v` |
+| Submit SLURM grid | `./scripts/slurm/submit_grid.sh` (uses configs/experiments/exp_*) |
 | List experiments | `ls experiments/` |
 | View registry | `cat experiments/registry.csv` |
 | Run tests | `PYTHONPATH=src pytest tests/ -v -m "not slow"` |
@@ -240,6 +262,31 @@ PYTHONPATH=src pytest tests/test_config.py -v
   - configs/base/ - Base configurations
   - configs/experiments/ - Self-contained experiment configs
 - Created v1.0-baseline git tag before restructuring
+
+### 2026-02-05 (Training Improvements)
+- **Cosine annealing LR schedule** (`lr_schedule: "cosine"` in TrainConfig)
+  - Unified warmup + cosine decay in single callback
+  - Falls back to plateau mode (`lr_schedule: "plateau"`) for original behavior
+- **Encoder freezing** (`freeze_encoder_epochs` in TrainConfig)
+  - Freezes all encoder layers for first N epochs, then unfreezes and recompiles
+  - Uses layer name heuristic (non-decoder layers = encoder)
+  - `freeze_encoder()` / `unfreeze_encoder()` utilities in models/unet.py
+- **Enhanced augmentation** (new AugmentationConfig fields)
+  - `gaussian_noise`, `elastic_transform`, `channel_shuffle` toggles
+  - Configurable noise variance and elastic transform probability
+- **Class-balanced sampling** (`balance_classes` in AugmentationConfig)
+  - Oversamples minority class (positive/negative) per epoch
+  - Scans .npz files on init to classify patches
+- **New experiment config**: `configs/experiments/exp_002_improved.yaml`
+  - LR 0.0001, cosine schedule, 200 epochs, encoder freeze 10 epochs
+  - Dice weight 2.0, Gaussian noise + elastic transform, balanced sampling
+- **Fixed pre-existing test bug**: validation tests now wrap `load_config()` in `pytest.raises`
+
+### 2026-02-06 (Grid launch automation)
+- `scripts/slurm/train_gpu.sh` now accepts `EXP_ID`/`CONFIG_PATH` env vars, writes to `slurm_logs/%x_%j.*`, and prints run metadata banners.
+- Added `scripts/slurm/submit_grid.sh` to submit the curated 8-run experiment grid, log each `sbatch` call, and append rows to `experiments/runs.csv`.
+- Created eight new configs (`exp_A_lr_sweep` … `exp_H_strong_aug`) covering LR schedule, loss mix, encoder/backbone, freezing, and heavy augmentation variants.
+- Added `experiments/README.md` (grid overview + instructions) and initialized `experiments/runs.csv` header for consistent tracking.
 
 ---
 *Update this file as the project evolves to maintain continuity across sessions.*

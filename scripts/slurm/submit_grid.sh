@@ -35,9 +35,9 @@ exp_v3_resnet18,configs/experiments/exp_v3_resnet18.yaml,42,"15ch ResNet18 basel
 exp_v3_seresnet18,configs/experiments/exp_v3_seresnet18.yaml,42,"15ch SE-ResNet18 attention"
 exp_v3_resnet34,configs/experiments/exp_v3_resnet34.yaml,42,"15ch ResNet34 deeper encoder"
 exp_v3_seresnet34,configs/experiments/exp_v3_seresnet34.yaml,42,"15ch SE-ResNet34 deeper+attention"
-exp_v3_efficientnetb0,configs/experiments/exp_v3_efficientnetb0.yaml,42,"15ch EfficientNet-B0 small"
-exp_v3_efficientnetb1,configs/experiments/exp_v3_efficientnetb1.yaml,42,"15ch EfficientNet-B1 medium"
-exp_v3_efficientnetb2,configs/experiments/exp_v3_efficientnetb2.yaml,42,"15ch EfficientNet-B2 larger"
+exp_v3_mobilenetv2,configs/experiments/exp_v3_mobilenetv2.yaml,42,"15ch MobileNetV2 lightweight"
+exp_v3_vgg16,configs/experiments/exp_v3_vgg16.yaml,42,"15ch VGG16 classic deep"
+exp_v3_inceptionv3,configs/experiments/exp_v3_inceptionv3.yaml,42,"15ch InceptionV3 multi-scale"
 exp_v3_densenet121,configs/experiments/exp_v3_densenet121.yaml,42,"15ch DenseNet121 dense connections"
 EOF
 )
